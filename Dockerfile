@@ -24,7 +24,8 @@ WORKDIR /opt/test-runner
 # Copy over the test-runner code
 COPY --from=build /opt/test-runner/bin/ bin/
 COPY --from=build /opt/test-runner/.cache/common-lisp/ .cache/common-lisp/
-COPY bin/run.sh bin/
+COPY bin/run.sh bin/build-program.sh bin/run-program.sh bin/
+COPY program/ program/
 
 # Set test-runner script as the ENTRYPOINT
 ENTRYPOINT ["bin/run.sh"]
