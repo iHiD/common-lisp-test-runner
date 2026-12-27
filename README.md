@@ -41,6 +41,8 @@ The program inherits them, and its library uses them to send each call to the ca
 The program's output and exit code are its own.
 If the program stops with an error, the script prints the error's type and message to the error output and exits with 1.
 
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test` and `programs.stdout`, separated by tabs.
+
 The image has no `sbcl` command, so both scripts run `bin/test-runner`.
 It loads `<slug>-test.lisp` from the folder it is given, so the scripts give it the slugs `build-program` and `run-program` and the folder `program/`.
 `program/program.lisp` holds the code for both.
