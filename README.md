@@ -41,7 +41,26 @@ The program inherits them, and its library uses them to send each call to the ca
 The program's output and exit code are its own.
 If the program stops with an error, the script prints the error's type and message to the error output and exits with 1.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test` and `programs.stdout`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `programs.stdout` and `programs.executed_lines`, separated by tabs.
+
+### Tracing the lines that run
+
+The build compiles `main.lisp` a second time with the tracer in `program/trace.lisp`, to `main-traced.fasl`, and the run loads that file in place of `main.fasl`.
+The tracer's reader notes the line of each list, and wraps each top-level form in a macro that runs SBCL's code walker (`sb-walker`) over the expanded form.
+The walker puts a call in front of each form read from the file, and after each assignment and binding of a variable named in the file.
+The run then sends these events on the calls pipe:
+
+- `@line_started` before each line, and again each time the first form on a line runs, so each pass of a loop shows.
+- `@variable_changed` for each variable that a line sets, binds or changes through a place (`(setf (gethash :k table) 1)` reports `table`), with the value as `prin1` writes it in lower case.
+  A function's parameters are sent with its `defun` line.
+- `@lines_stopped` after 10,000 lines, after which the program carries on untraced.
+
+If the world's interop library has `interop:connect`, the run calls it before loading `main-traced.fasl`, so the events come after `program_started`, and writes each event with `interop:send`, so each call flushes them.
+Otherwise the tracer opens the calls pipe itself and flushes each event.
+If the traced copy fails to compile, the build deletes it, and the run sends `@launched` without `programs.executed_lines`.
+
+Some changes send no event: a change made inside a function that the program calls, such as `(nreverse items)`, and a change to a structure through a variable that isn't named in the place.
+A loop written on one line shows as one step per pass.
 
 The image has no `sbcl` command, so both scripts run `bin/test-runner`.
 It loads `<slug>-test.lisp` from the folder it is given, so the scripts give it the slugs `build-program` and `run-program` and the folder `program/`.

@@ -72,7 +72,9 @@ check() {
     fi
 }
 
-expected_calls="$(printf '@launched:tests.results_per_test\tprograms.stdout') program_started:0 can_move:11 move:12 can_move:11 move:12 can_move:11 turn_left:7 "
+launched="$(printf '@launched:tests.results_per_test\tprograms.stdout\tprograms.executed_lines')"
+# Line 13 calls finish, so lines 7 and 8 run after it. A reply of done or error to turn_left stops the program before line 8.
+expected_calls="${launched} program_started:0 @line_started:6 @line_started:10 @line_started:11 can_move:11 @line_started:12 move:12 @line_started:11 can_move:11 @line_started:12 move:12 @line_started:11 can_move:11 @line_started:13 @line_started:7 turn_left:7 "
 
 echo "maze: one build, then three runs of it"
 build_program program-tests/maze
@@ -82,7 +84,7 @@ check "maze: build output" "$(cat "${work_dir}/build-output")" ""
 rm "${work_dir}"/program/*.lisp
 
 run_program 'ok'
-check "maze, ok: calls" "${received}" "${expected_calls}"
+check "maze, ok: calls" "${received}" "${expected_calls}@line_started:8 "
 check "maze, ok: output" "${output}" "Starting Finished "
 check "maze, ok: exit code" "${program_exit_code}" 0
 
@@ -95,6 +97,36 @@ run_program 'error\tYou walked into a wall'
 check "maze, error: calls" "${received}" "${expected_calls}"
 check "maze, error: output" "${output}" "Starting "
 check "maze, error: exit code" "${program_exit_code}" 1
+
+echo "variables: each change comes with the line that made it"
+build_program program-tests/variables
+check "variables: build exit code" "${build_exit_code}" 0
+run_program 'ok'
+check "variables: calls" "${received}" "$(printf '%s ' \
+    "${launched}" "program_started:0" \
+    "@line_started:6" "@line_started:10" \
+    "@line_started:17" "@variable_changed:17	*steps*	0" \
+    "@line_started:18" "@variable_changed:10	n	2" \
+    "@line_started:11" "@variable_changed:11	walked	0" \
+    "@line_started:12" "@variable_changed:12	i	0" \
+    "@line_started:13" "move:13" "@line_started:14" "@variable_changed:14	walked	1" "@variable_changed:14	i	1" \
+    "@line_started:13" "move:13" "@line_started:14" "@variable_changed:14	walked	2" "@variable_changed:14	i	2" \
+    "@line_started:15" "@variable_changed:18	*steps*	2" \
+    "@line_started:19" "@variable_changed:19	names	(\"a\" \"b\")" \
+    "@line_started:20" "@variable_changed:20	name	\"a\"" \
+    "@line_started:21" "@variable_changed:6	text	\"a\"" "@line_started:7" "@line_started:8" \
+    "@variable_changed:21	name	\"b\"" \
+    "@line_started:21" "@variable_changed:6	text	\"b\"" "@line_started:7" "@line_started:8" \
+    "@line_started:22" "turn_left:22")"
+check "variables: output" "${output}" "a b "
+
+echo "line-limit: the program stops sending lines after 10,000"
+build_program program-tests/line-limit
+run_program 'ok'
+check "line-limit: lines" "$(grep -c '^@line_started:' "${work_dir}/received")" 10000
+check "line-limit: stopped" "$(grep -c '^@lines_stopped:' "${work_dir}/received")" 1
+check "line-limit: last call" "$(tail -n 1 "${work_dir}/received")" "turn_left:9"
+check "line-limit: output" "${output}" "12000 "
 
 echo "does-not-compile: the build fails and names the line"
 build_program program-tests/does-not-compile

@@ -1,6 +1,6 @@
 (defpackage :interop
   (:use :cl)
-  (:export :exec :call :define-call :line))
+  (:export :exec :call :define-call :line :connect :send))
 
 (in-package :interop)
 
@@ -18,11 +18,14 @@
 
 (defun stop (code)
   (finish-output *standard-output*)
+  (when *pipes*
+    (finish-output (car *pipes*)))
   (finish-output *error-output*)
   ;; With :abort, no cleanup form or handler in the program's code runs.
   (sb-ext:exit :code code :abort t))
 
 (defun request (name line args)
+  (finish-output *standard-output*)
   (destructuring-bind (calls . replies) *pipes*
     (format calls "~A~C~D~{~C~A~}~%" name #\Tab line
             (loop for arg in args collect #\Tab collect (text arg)))
@@ -36,14 +39,26 @@
 
 ;;; Loading this file runs no code, because the build loads it too.
 ;;; So the first call opens the pipes and sends program_started.
-(defun exec (name line &rest args)
-  (sb-thread:with-mutex (*lock*)
+;;; A runner that sends its own events calls connect before the program
+;;; starts, and writes each event with send. It gets the calls stream back,
+;;; and each call flushes it.
+(defun connect ()
+  (sb-thread:with-recursive-lock (*lock*)
     (unless *pipes*
       (setf *pipes*
             (cons (open (sb-ext:posix-getenv "INTEROP_CALLS")
                         :direction :output :if-exists :overwrite :external-format :utf-8)
                   (open (sb-ext:posix-getenv "INTEROP_REPLIES") :external-format :utf-8)))
       (request "program_started" 0 nil))
+    (car *pipes*)))
+
+(defun send (text)
+  (sb-thread:with-recursive-lock (*lock*)
+    (write-line text (connect))))
+
+(defun exec (name line &rest args)
+  (sb-thread:with-recursive-lock (*lock*)
+    (connect)
     (request name line args)))
 
 (defun call (name line returns &rest args)
