@@ -41,7 +41,7 @@ The program inherits them, and its library uses them to send each call to the ca
 The program's output and exit code are its own.
 If the program stops with an error, the script prints the error's type and message to the error output and exits with 1.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `programs.stdout` and `programs.executed_lines`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `programs.stdout`, `programs.executed_lines` and `programs.stdout_per_line`, separated by tabs.
 
 ### Tracing the lines that run
 
@@ -61,6 +61,15 @@ If the traced copy fails to compile, the build deletes it, and the run sends `@l
 
 Some changes send no event: a change made inside a function that the program calls, such as `(nreverse items)`, and a change to a structure through a variable that isn't named in the place.
 A loop written on one line shows as one step per pass.
+
+### Output with its line
+
+A traced run replaces `*standard-output*` with a stream that keeps what the program prints until the line changes, a variable changes, the program calls the world or the program ends.
+Then it sends the text as `@stdout_written` with the line that printed it.
+A function binds the line again, so `(format t "~A" (greet))` sends what `greet` prints with `greet`'s lines, and the rest with the caller's line.
+The text also goes to the real standard output, as before.
+The interop library flushes standard output before each call, so prints and calls stay in order.
+An untraced run sends no `@stdout_written`, and `@launched` leaves out `programs.stdout_per_line`.
 
 The image has no `sbcl` command, so both scripts run `bin/test-runner`.
 It loads `<slug>-test.lisp` from the folder it is given, so the scripts give it the slugs `build-program` and `run-program` and the folder `program/`.

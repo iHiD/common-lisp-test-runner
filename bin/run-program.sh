@@ -26,7 +26,7 @@ cd "$1" || exit 1
 # The build leaves main-traced.fasl when the traced copy of main.lisp compiled.
 features='tests.results_per_test\tprograms.stdout'
 if [ -f main-traced.fasl ]; then
-    features="${features}\tprograms.executed_lines"
+    features="${features}\tprograms.executed_lines\tprograms.stdout_per_line"
 fi
 
 # The program inherits this open end of the calls pipe, so a caller that reads

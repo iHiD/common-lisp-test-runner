@@ -37,7 +37,9 @@ run_program() {
 
     # A program that never opens the pipes would leave these opens waiting, so they run in the background.
     (
-        exec 3< "${work_dir}/calls" 4> "${work_dir}/replies"
+        # Opening the replies pipe for reading too means this open doesn't wait
+        # for a program that never opens it.
+        exec 3< "${work_dir}/calls" 4<> "${work_dir}/replies"
         moves=0
         while IFS="$(printf '\t')" read -r name line <&3; do
             echo "${name}:${line}" >> "${work_dir}/received"
@@ -59,9 +61,11 @@ run_program() {
 
     wait "${program}"
     program_exit_code=$?
-    kill "${caller}" 2> /dev/null
+    # The caller stops once the program's end of the calls pipe closes, after
+    # it has read the events the program sent before it stopped.
     wait "${caller}" 2> /dev/null
-    received=$(tr '\n' ' ' < "${work_dir}/received")
+    # The output test checks the output events, so the other tests leave them out.
+    received=$(grep -v '^@stdout_written:' "${work_dir}/received" | tr '\n' ' ')
     output=$(tr '\n' ' ' < "${work_dir}/output")
 }
 
@@ -72,7 +76,7 @@ check() {
     fi
 }
 
-launched="$(printf '@launched:tests.results_per_test\tprograms.stdout\tprograms.executed_lines')"
+launched="$(printf '@launched:tests.results_per_test\tprograms.stdout\tprograms.executed_lines\tprograms.stdout_per_line')"
 # Line 13 calls finish, so lines 7 and 8 run after it. A reply of done or error to turn_left stops the program before line 8.
 expected_calls="${launched} program_started:0 @line_started:6 @line_started:10 @line_started:11 can_move:11 @line_started:12 move:12 @line_started:11 can_move:11 @line_started:12 move:12 @line_started:11 can_move:11 @line_started:13 @line_started:7 turn_left:7 "
 
@@ -128,6 +132,17 @@ check "line-limit: stopped" "$(grep -c '^@lines_stopped:' "${work_dir}/received"
 check "line-limit: last call" "$(tail -n 1 "${work_dir}/received")" "turn_left:9"
 check "line-limit: output" "${output}" "12000 "
 
+echo "output: each print comes with the line that printed it"
+build_program program-tests/output
+run_program 'ok'
+check "output: events" "$(grep -e '^@stdout' -e '^move' "${work_dir}/received" | tr '\n' ' ')" "$(printf '%s ' \
+    '@stdout_written:7	Hello, Bob\n' \
+    '@stdout_written:10	Got 3\n' \
+    '@stdout_written:11	Moving' \
+    'move:11' \
+    '@stdout_written:12	 and done')"
+check "output: output" "${output}" "Hello, Bob Got 3 Moving and done"
+
 echo "does-not-compile: the build fails and names the line"
 build_program program-tests/does-not-compile
 check "does-not-compile: build exit code" "${build_exit_code}" 1
@@ -140,7 +155,7 @@ fi
 echo "does-not-compile: a run of a program that was never built"
 run_program 'ok'
 check "does-not-compile: run exit code" "${program_exit_code}" 1
-check "does-not-compile: calls" "${received}" ""
+check "does-not-compile: calls" "${received}" "$(printf '@launched:tests.results_per_test\tprograms.stdout') "
 
 if [ ${exit_code} -eq 0 ]; then
     echo "run-program tests passed"
