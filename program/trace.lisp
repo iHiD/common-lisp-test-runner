@@ -65,12 +65,70 @@
                    *send* (lambda (text) (write-line text stream) (finish-output stream)))))
           (t
            (setf *send* (lambda (text) (declare (ignore text))))))
-    (setf *tracing* t)
+    (setf *tracing* t
+          *standard-output* (make-instance 'line-stream :target *standard-output*))
     (vector-push-extend (cons "(top level)" 0) *frames*)))
 
 (defun finish ()
   (when *events*
     (finish-output *events*)))
+
+;;; Output
+
+;;; Standard output keeps what the program prints until the line changes, a
+;;; variable changes, the program calls the world or the program ends. Then it
+;;; sends the text with the line that printed it. The text also goes to the
+;;; real standard output as before.
+(defclass line-stream (sb-gray:fundamental-character-output-stream)
+  ((target :initarg :target)
+   (buffer :initform (make-string-output-stream))
+   (line :initform nil)
+   (column :initform 0)))
+
+(defun flush-line-stream (stream)
+  (with-slots (buffer line) stream
+    (let ((text (get-output-stream-string buffer)))
+      (when (plusp (length text))
+        (send "@stdout_written" (if (and line (plusp line)) line "") (escape text))))))
+
+(defun flush-stdout ()
+  (when (typep *standard-output* 'line-stream)
+    (flush-line-stream *standard-output*)))
+
+(defun note-line (stream)
+  (with-slots (line) stream
+    (unless (eql line *line*)
+      (flush-line-stream stream)
+      (setf line *line*))))
+
+(defmethod sb-gray:stream-write-char ((stream line-stream) char)
+  (note-line stream)
+  (with-slots (target buffer column) stream
+    (write-char char buffer)
+    (write-char char target)
+    (setf column (if (char= char #\Newline) 0 (1+ column))))
+  char)
+
+(defmethod sb-gray:stream-write-string ((stream line-stream) string &optional (start 0) end)
+  (note-line stream)
+  (let ((end (or end (length string))))
+    (with-slots (target buffer column) stream
+      (write-string string buffer :start start :end end)
+      (write-string string target :start start :end end)
+      (let ((newline (position #\Newline string :start start :end end :from-end t)))
+        (setf column (if newline (- end newline 1) (+ column (- end start)))))))
+  string)
+
+(defmethod sb-gray:stream-line-column ((stream line-stream))
+  (slot-value stream 'column))
+
+(defmethod sb-gray:stream-force-output ((stream line-stream))
+  (flush-line-stream stream)
+  (force-output (slot-value stream 'target)))
+
+(defmethod sb-gray:stream-finish-output ((stream line-stream))
+  (flush-line-stream stream)
+  (finish-output (slot-value stream 'target)))
 
 ;;; Each form read from the file has a number, in the order of the file. A form
 ;;; announces its line when the line changes, and when it runs again on the same
@@ -78,6 +136,7 @@
 ;;; A form with no number always announces its line.
 (defun line-started (line site)
   (when (or (null site) (/= line *line*) (<= site *site*))
+    (flush-stdout)
     (setf *line* line)
     (when *tracing*
       (cond ((< *lines-sent* +line-limit+)
@@ -106,6 +165,7 @@
 
 (defun changed (name value &optional (line *line*))
   (when *tracing*
+    (flush-stdout)
     (send "@variable_changed" line (escape (string-downcase (symbol-name name))) (escape (show value))))
   value)
 
