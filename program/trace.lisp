@@ -11,7 +11,7 @@
 
 (defpackage :worlds-trace
   (:use :cl)
-  (:export :compile-traced :start :finish))
+  (:export :compile-traced :start :finish :error-raised :runtime-error))
 
 (in-package :worlds-trace)
 
@@ -344,3 +344,34 @@
   (clrhash *source-symbols*)
   (let ((*readtable* (tracing-readtable)))
     (compile-file file :output-file output :verbose nil :print nil)))
+
+;;; Errors
+
+;;; The build and an untraced run send errors on the calls pipe with no
+;;; interop library connected.
+(defun ensure-events ()
+  (unless *send*
+    (let ((calls (sb-ext:posix-getenv "INTEROP_CALLS")))
+      (if calls
+          (let ((stream (open calls :direction :output :if-exists :append :external-format :utf-8)))
+            (setf *events* stream
+                  *send* (lambda (text) (write-line text stream) (finish-output stream))))
+          (setf *send* (lambda (text) (declare (ignore text))))))))
+
+;;; Fields after the message come in pairs of a name and a value, such as
+;;; "start_column" 3.
+(defun error-raised (kind line type message &rest fields)
+  (ensure-events)
+  (apply #'send "@error_raised" kind (or line "") (escape type) (escape message)
+         (mapcar (lambda (field) (if (stringp field) (escape field) field)) fields)))
+
+;;; A traced run knows the line and the calls the error happened in. The first
+;;; frame is the top level, which has no function name.
+(defun runtime-error (condition message)
+  (let ((traced (plusp (length *frames*))))
+    (error-raised "runtime" (when traced *line*) (princ-to-string (type-of condition)) message)
+    (when traced
+      (setf (cdr (aref *frames* (1- (length *frames*)))) *line*)
+      (loop for i from (1- (length *frames*)) downto 0
+            for (name . line) = (aref *frames* i)
+            do (send "@error_frame_added" line "main.lisp" (if (zerop i) "" name))))))

@@ -19,8 +19,11 @@ if [ -z "$1" ]; then
     exit 1
 fi
 
+# The build inherits this open end of the calls pipe, so a caller that reads
+# the pipe until it closes also reads the build's errors.
 if [ -n "${INTEROP_CALLS:-}" ]; then
-    printf '@launched\ttests.results_per_test\tprograms.stdout\tprograms.executed_lines\n' > "${INTEROP_CALLS}"
+    exec 9> "${INTEROP_CALLS}"
+    printf '@launched\ttests.results_per_test\tprograms.stdout\tprograms.executed_lines\tprograms.structured_errors\n' >&9
 fi
 
 runner_dir=$(cd "$(dirname "$0")/.." && pwd)
