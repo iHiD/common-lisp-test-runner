@@ -41,7 +41,17 @@ The program inherits them, and its library uses them to send each call to the ca
 The program's output and exit code are its own.
 If the program stops with an error, the script prints the error's type and message to the error output and exits with 1.
 
-`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `programs.stdout` and `programs.executed_lines`, separated by tabs.
+`bin/build-program.sh` and `bin/run-program.sh` each start by sending one line on the calls pipe, which names the runner's features: `@launched`, then `tests.results_per_test`, `programs.stdout`, `programs.executed_lines` and `programs.structured_errors`, separated by tabs.
+
+### Errors as events
+
+The build sends each error and full warning on the calls pipe as `@error_raised`, as well as writing it to the error output.
+A reader error, such as a missing bracket, has the kind `syntax`, and anything else has the kind `compile`.
+Each has its line, the condition's type, the message, `file`, `start_column` (counted from 1) when the line is known, and `raw`, the line written to the error output.
+A style warning lets the build pass, so it isn't sent.
+
+If the program stops with an error, the run sends `@error_raised` with the kind `runtime`, the condition's type and the message.
+A traced run also sends the line the error happened on, and one `@error_frame_added` for each function call it happened in, innermost first, with the top level last and no function name.
 
 ### Tracing the lines that run
 

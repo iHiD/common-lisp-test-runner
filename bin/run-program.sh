@@ -24,7 +24,7 @@ runner_dir=$(cd "$(dirname "$0")/.." && pwd)
 cd "$1" || exit 1
 
 # The build leaves main-traced.fasl when the traced copy of main.lisp compiled.
-features='tests.results_per_test\tprograms.stdout'
+features='tests.results_per_test\tprograms.stdout\tprograms.structured_errors'
 if [ -f main-traced.fasl ]; then
     features="${features}\tprograms.executed_lines"
 fi
