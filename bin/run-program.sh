@@ -20,15 +20,21 @@ if [ -z "$1" ]; then
     exit 1
 fi
 
+runner_dir=$(cd "$(dirname "$0")/.." && pwd)
+cd "$1" || exit 1
+
+# The build leaves main-traced.fasl when the traced copy of main.lisp compiled.
+features='tests.results_per_test\tprograms.stdout'
+if [ -f main-traced.fasl ]; then
+    features="${features}\tprograms.executed_lines"
+fi
+
 # The program inherits this open end of the calls pipe, so a caller that reads
 # the pipe until it closes also reads the program's calls.
 if [ -n "${INTEROP_CALLS:-}" ]; then
     exec 9> "${INTEROP_CALLS}"
-    printf '@launched\ttests.results_per_test\tprograms.stdout\n' >&9
+    printf "@launched\t${features}\n" >&9
 fi
-
-runner_dir=$(cd "$(dirname "$0")/.." && pwd)
-cd "$1" || exit 1
 
 if [ ! -f main.fasl ]; then
     echo "main.fasl is missing. Build the program with bin/build-program.sh first." >&2
