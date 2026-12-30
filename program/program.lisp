@@ -1,6 +1,8 @@
 ;;;; Builds and runs a program: main.lisp and the other Lisp files in its folder.
 
-(load (merge-pathnames "trace.lisp" *load-truename*))
+;;; The image compiles both files, so this loads trace.fasl after program.fasl
+;;; and trace.lisp after program.lisp.
+(load (merge-pathnames "trace" *load-truename*))
 
 (defpackage :program
   (:use :cl)
